@@ -1,0 +1,20 @@
+#!/bin/bash
+# flux-windrose: read-only commands for the games hub, run with `docker exec`.
+#
+#   flux-windrose status    the status JSON (state, version, build, uptime, restarts, ...)
+#   flux-windrose worlds    the world id, its size, and the game's own backups (JSON)
+#
+# Nothing here changes the server or its files.
+set -uo pipefail
+here="$(dirname "$(readlink -f "$0")")"
+# shellcheck source=scripts/flux-lib.sh
+FLUX_LOG="" source "${here}/flux-lib.sh"
+
+case "${1:-}" in
+  status) flux_status_collect ;;
+  worlds) flux_worlds_json "${FLUX_SERVER_DIR}" ;;
+  *)
+    echo "usage: flux-windrose status|worlds" >&2
+    exit 64
+    ;;
+esac
