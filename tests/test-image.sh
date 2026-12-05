@@ -226,7 +226,7 @@ docker rm -f wrt-e >/dev/null
 echo "== 6. a stop while the game is still loading (it does not honour Ctrl+C yet)"
 new_copy f
 run f -e UPDATE_ON_START=false
-for _ in $(seq 1 120); do logs f | grep -q 'starting the server (generation 1' && break; sleep 1; done
+for _ in $(seq 1 120); do grep -q 'starting the server (generation 1' < <(logs f) && break; sleep 1; done
 sleep 8
 check "it is still loading" "starting" "$(field f .state)"
 t0=$(date +%s.%N)
