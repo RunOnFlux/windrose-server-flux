@@ -149,8 +149,6 @@ docker rm -f wrt-a >/dev/null
 echo "== 2. a stock image's world boots untouched, then a scheduled restart"
 new_copy b
 before_zip="$(find "${WORK_DIR}/b/R5/Saved/SaveProfiles" -name '*_Latest.zip' -printf '%f %s\n' | sort)"
-before_files="$(cd "${WORK_DIR}/b/R5/Saved/SaveProfiles/Default/RocksDB_v2" && find . -type f -name '*.sst' | sort)"
-check "the world has database files to compare (not a vacuous check)" "1" "$([ -n "${before_files}" ] && echo 1 || echo 0)"
 restart_at="$(date -u -d '+3 min' +%H:%M)"
 run b -e UPDATE_ON_START=true -e FLUX_RESTART_TIME="${restart_at}" -e TZ=UTC -e FLUX_RESTART_WARN_MINUTES=5
 wait_for b '.state == "running"' 240
@@ -169,7 +167,12 @@ check "the restart updated first (fast, no re-hash)" "1" "$(logs b | grep -c 'fa
 check "it is back as generation 2" "2" "$(field b .generation)"
 check "world unchanged after the restart" "${world}" "$(desc b .ServerDescription_Persistent.WorldIslandId)"
 check "server id unchanged after the restart" "${server_id}" "$(desc b .ServerDescription_Persistent.PersistentServerId)"
-check "the world's database files are all still there" "" "$(cd "${WORK_DIR}/b/R5/Saved/SaveProfiles/Default/RocksDB_v2" && comm -23 <(printf '%s\n' "${before_files}") <(find . -type f -name '*.sst' | sort))"
+# Not file by file: RocksDB compacts and deletes .sst files on any start. What a lost database looks like
+# is no tables, or a CURRENT that names a manifest which is not there.
+check "the world's database is still whole" "ok" "$(cd "${WORK_DIR}/b/R5/Saved/SaveProfiles/Default/RocksDB_v2" &&
+  find . -name CURRENT | { n=0; while read -r c; do d="$(dirname "${c}")"
+    [ -f "${d}/$(tr -d '\r\n' <"${c}")" ] && [ -n "$(find "${d}" -name '*.sst' -print -quit)" ] || { echo "broken ${d}"; exit; }
+    n=$((n + 1)); done; [ "${n}" -gt 0 ] && echo ok; })"
 check "the game's backup is still there" "1" "$([ -n "${before_zip}" ] && [ -n "$(find "${WORK_DIR}/b/R5/Saved/SaveProfiles" -name '*_Latest.zip' -print -quit)" ] && echo 1 || echo 0)"
 docker rm -f wrt-b >/dev/null
 
@@ -259,6 +262,7 @@ check "a console command makes the round trip into the game" "ok" "$(wp -H 'Cont
 check "the live map page is served" "200" "$(wp -o /dev/null -w '%{http_code}' "http://127.0.0.1:${WPP}/livemap")"
 pw="$(jq -r .rcon.password "${WORK_DIR}/g/windrose_plus.json")"
 check "the password is not in the container log" "0" "$(logs g | grep -cF "${pw}")"
+check "the mod is on the volume (not a vacuous check)" "1" "$([ -f "${WORK_DIR}/g/windrose_plus.json" ] && echo 1)"
 check "nothing on the volume belongs to root" "" "$(find "${WORK_DIR}/g" -uid 0 -print -quit)"
 check "the dashboard runs as steam" "steam" "$(docker exec wrt-g sh -c 'ps -o user= -C pwsh' | head -1 | tr -d ' ')"
 echo "     idle CPU, 60 s, with WindrosePlus:"

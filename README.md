@@ -116,7 +116,7 @@ pinned by checksum in the Dockerfile (mod 1.3.31); nothing is downloaded at star
 | Not offered | Multipliers (they need the PAK builder), kick and ban (need a native component), character repair |
 
 Measured 2026-12-27, game 0.10.0.9.32, nobody online: it loads, the dashboard answers, a console command reaches the
-game and the stop still saves; idle CPU about 0.07 core more than without it (0.34 against 0.27, and 0.24 against 0.16, in two runs), and about 150 MB more
+game and the stop still saves; idle CPU 0.03 to 0.08 core more than without it (three runs on one host), and about 150 MB more
 for the dashboard. **Not measured: the map with a player in the world** (its terrain is written when one joins).
 The image is about 200 MB larger for everyone.
 

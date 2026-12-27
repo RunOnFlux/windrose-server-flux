@@ -63,7 +63,9 @@ flux_wp_config() {
     | .server.http_port = $port
     | .rcon.enabled = true
     | if (.rcon.password // "" | tostring) as $p | $p == "" or $p == "changeme"
-      then .rcon.password = $pw else . end' <<<"${current}" 2>/dev/null)" || return 1
+      then .rcon.password = $pw
+      # Text always: the dashboard hands the mod a string, and the mod compares it with the file.
+      else .rcon.password |= tostring end' <<<"${current}" 2>/dev/null)" || return 1
   [ -n "${new}" ] || return 1
   if [ -s "${file}" ] && flux_json_same "${file}" "${new}"; then
     return 0

@@ -311,6 +311,8 @@ check "wp config: the owner's password and settings are kept" "40000 true mine 2
 m="$(stat -c %Y.%i "${w}/c.json")"; flux_wp_config "${w}/c.json" 40000 other
 check "wp config: nothing written without a change" "${m}" "$(stat -c %Y.%i "${w}/c.json")"
 printf '{"rcon":{"password":"changeme"}}' >"${w}/c.json"; flux_wp_config "${w}/c.json" 40000 generated
+printf '{"rcon":{"password":12345}}' >"${w}/n.json"; flux_wp_config "${w}/n.json" 40000 generated
+check "wp config: a numeric password becomes text" "string 12345" "$(jq -r '.rcon.password | "\(type) \(.)"' "${w}/n.json")"
 check "wp config: changeme is replaced" "generated" "$(jq -r .rcon.password "${w}/c.json")"
 printf '{broken' >"${w}/c.json"
 check "wp config: invalid JSON refused" "1" "$(status flux_wp_config "${w}/c.json" 40000 generated)"
