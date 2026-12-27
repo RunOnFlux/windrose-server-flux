@@ -328,7 +328,7 @@ setup_windrose_plus() {
 # The web dashboard, beside the game. It is never part of the game's health: it is restarted when
 # it ends (a few times), and killed with the generation.
 dashboard() {
-  local tries=0 log="${FLUX_LOG_DIR}/dashboard.log" child=""
+  local tries=0 started=0 log="${FLUX_LOG_DIR}/dashboard.log" child=""
   trap '[ -n "${child}" ] && kill -KILL "${child}" 2>/dev/null; exit 0' TERM
   while [ "${tries}" -lt 5 ]; do
     flux_rotate_log "${log}" 2097152
@@ -339,7 +339,10 @@ dashboard() {
         -File "${s}/windrose_plus/server/windrose_plus_server.ps1" -GameDir "${s}"
     ) >>"${log}" 2>&1 &
     child=$!
+    started=${SECONDS}
     wait "${child}"
+    # Only repeated quick ends count: one a week is not a dashboard that cannot run.
+    [ $((SECONDS - started)) -ge 600 ] && tries=0
     tries=$((tries + 1))
     flux_log "WARN the WindrosePlus dashboard ended (${tries}/5): $(tail -n 2 "${log}" 2>/dev/null | tr '\r\n' '  ')"
     sleep 10 &
@@ -564,7 +567,7 @@ while true; do
     # Before the budget: with a small FLUX_RESTART_MAX_ATTEMPTS the mod still has to be tried without.
     wp_limit="${FLUX_WP_CRASH_LIMIT}"
     [ "${FLUX_RESTART_MAX_ATTEMPTS}" -lt "${wp_limit}" ] && wp_limit="${FLUX_RESTART_MAX_ATTEMPTS}"
-    if flux_wp_enabled && [ "${wp_dropped}" = "0" ] && [ "${#restart_history[@]}" -ge "${wp_limit}" ]; then
+    if [ -n "${wp_port}" ] && [ "${wp_dropped}" = "0" ] && [ "${#restart_history[@]}" -ge "${wp_limit}" ]; then
       wp_dropped=1
       flux_state_set windrose_plus disabled_after_crashes
       flux_log "WARN ${#restart_history[@]} crashes with WindrosePlus on: leaving it out until the container is restarted"
