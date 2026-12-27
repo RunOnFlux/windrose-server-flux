@@ -23,6 +23,8 @@
 set -uo pipefail
 # shellcheck source=scripts/flux-lib.sh
 source "$(dirname "$(readlink -f "$0")")/flux-lib.sh"
+# shellcheck source=scripts/flux-wp.sh
+source "$(dirname "$(readlink -f "$0")")/flux-wp.sh"
 
 # Numbers from the environment: a value that is not a whole number is replaced by the default.
 FLUX_RESTART_MAX_ATTEMPTS="$(flux_uint "${FLUX_RESTART_MAX_ATTEMPTS:-}" 5)"
@@ -63,6 +65,10 @@ dd_pid=""
 tail_pid=""
 ticker_pid=""
 scheduler_pid=""
+dashboard_pid=""
+# The dashboard's port when this generation runs WindrosePlus; wp_dropped once crashes turned it off.
+wp_port=""
+wp_dropped=0
 terminating=0
 stop_at=0
 generation=0
@@ -77,6 +83,7 @@ flux_state_set unplanned_restarts 0
 flux_state_set generation 0
 flux_state_set game_started ""
 flux_state_set last_restart_reason ""
+flux_state_set windrose_plus off
 
 as_steam() {
   setpriv --reuid=steam --regid=steam --init-groups "$@"
@@ -289,13 +296,58 @@ await_game_exit() {
   return $?
 }
 
+# ---------------------------------------------------------------------------------------------
+# WindrosePlus (opt-in, scripts/flux-wp.sh)
+# ---------------------------------------------------------------------------------------------
+
+# Puts the mod in or takes its loader out, before each generation. Sets wp_port.
+setup_windrose_plus() {
+  wp_port=""
+  if ! flux_wp_enabled || [ "${wp_dropped}" = "1" ]; then
+    flux_wp_disable "${s}"
+    [ "${wp_dropped}" = "1" ] || flux_state_set windrose_plus off
+    return 0
+  fi
+  if wp_port="$(flux_wp_prepare "${s}" "${SERVER_PORT}")"; then
+    flux_state_set windrose_plus on
+  else
+    wp_port=""
+    flux_wp_disable "${s}"
+    flux_state_set windrose_plus failed
+  fi
+  # Everything was written as root; the game, the mod and the dashboard run as steam.
+  local path
+  for path in windrose_plus windrose_plus_data windrose_plus.json R5/Binaries/Win64/ue4ss R5/Binaries/Win64/dwmapi.dll; do
+    [ -e "${s}/${path}" ] && chown -R steam:steam "${s}/${path}" 2>/dev/null
+  done
+  return 0
+}
+
+# The web dashboard, beside the game. It is never part of the game's health: it is restarted when
+# it ends (a few times), and killed with the generation.
+dashboard() {
+  local tries=0 log="${FLUX_LOG_DIR}/dashboard.log" child=""
+  trap '[ -n "${child}" ] && kill -KILL "${child}" 2>/dev/null; exit 0' TERM
+  while [ "${tries}" -lt 5 ]; do
+    flux_rotate_log "${log}" 2097152
+    as_steam env HOME=/home/steam WINDROSEPLUS_CATALOG_BUILD=0 "${FLUX_WP_PWSH}" -NoProfile -NonInteractive \
+      -File "${s}/windrose_plus/server/windrose_plus_server.ps1" -GameDir "${s}" >>"${log}" 2>&1 &
+    child=$!
+    wait "${child}"
+    tries=$((tries + 1))
+    flux_log "WARN the WindrosePlus dashboard ended (${tries}/5): $(tail -n 2 "${log}" 2>/dev/null | tr '\r\n' '  ')"
+    sleep 10 &
+    wait $!
+  done
+}
+
 # Kills what a generation leaves: the helpers, Wine's server and services, the display.
 sweep_generation() {
   local pid
-  for pid in "${scheduler_pid}" "${ticker_pid}" "${tail_pid}"; do
+  for pid in "${dashboard_pid}" "${scheduler_pid}" "${ticker_pid}" "${tail_pid}"; do
     [ -n "${pid}" ] && kill "${pid}" 2>/dev/null
   done
-  scheduler_pid="" ticker_pid="" tail_pid=""
+  dashboard_pid="" scheduler_pid="" ticker_pid="" tail_pid=""
   timeout 2 setpriv --reuid=steam --regid=steam --init-groups wineserver -k >/dev/null 2>&1
   pkill -KILL -u steam 2>/dev/null
   rm -f "${FLUX_GAME_PID_FILE}"
@@ -332,6 +384,7 @@ ticker() {
 # The game writes ServerDescription.json only once it has run. Run it, wait for the file, stop it.
 first_boot_generate() {
   flux_log "first boot: ServerDescription.json does not exist yet; starting the server once to create it"
+  flux_wp_disable "${s}"
   launch_game
   for _ in $(seq 1 "${FLUX_FIRST_BOOT_WAIT}"); do
     [ -f "${desc}" ] && break
@@ -417,6 +470,7 @@ start_generation() {
   [ "${terminating}" = "1" ] && return 2
   patch_description
   [ "${terminating}" = "1" ] && return 2
+  setup_windrose_plus
   start_display_if_gone
   flux_banner "Windrose"
   flux_log "starting the server (generation ${generation}, image ${FLUX_IMAGE_VERSION:-dev}, wine ${FLUX_WINE_VERSION:-unknown}), port ${SERVER_PORT}"
@@ -429,6 +483,11 @@ start_generation() {
   ticker_pid=$!
   /opt/flux/flux-scheduler.sh &
   scheduler_pid=$!
+  if [ -n "${wp_port}" ]; then
+    flux_log "WindrosePlus $(flux_wp_version) is on: live map and console on port ${wp_port}"
+    dashboard &
+    dashboard_pid=$!
+  fi
   flux_status_write
   return 0
 }
@@ -501,6 +560,11 @@ while true; do
       exit 42
     fi
     next_update="none"
+    if flux_wp_enabled && [ "${wp_dropped}" = "0" ] && [ "${#restart_history[@]}" -ge "${FLUX_WP_CRASH_LIMIT}" ]; then
+      wp_dropped=1
+      flux_state_set windrose_plus disabled_after_crashes
+      flux_log "WARN ${#restart_history[@]} crashes with WindrosePlus on: leaving it out until the container is restarted"
+    fi
   else
     flux_state_set planned_restarts $(($(flux_state_get planned_restarts 0) + 1))
     next_update="fast"

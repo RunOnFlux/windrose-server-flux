@@ -341,13 +341,13 @@ flux_port_connections() {
 #   $5 last restart reason (may be empty)  $6 planned restarts  $7 unplanned restarts
 #   $8 generation  $9 port  ${10} invite code (may be empty)  ${11} world id (may be empty)
 #   ${12} established TCP connections to the port (may be empty)
-#   ${13} epoch seconds now
+#   ${13} epoch seconds now  ${14} WindrosePlus: off, on, failed or disabled_after_crashes
 # "players" is always null: Windrose has no query port and its log's join/leave lines are not
 # verified (README, "Players"). Empty values become null.
 flux_status_json() {
   jq -n --arg state "$1" --arg version "$2" --arg build "$3" --arg up "$4" --arg reason "$5" \
     --arg planned "$6" --arg unplanned "$7" --arg gen "$8" --arg port "$9" --arg invite "${10}" \
-    --arg world "${11}" --arg conns "${12}" --arg now "${13}" '
+    --arg world "${11}" --arg conns "${12}" --arg now "${13}" --arg wp "${14:-off}" '
     def s: if . == "" then null else . end;
     def n: if . == "" then null else tonumber end;
     {state: $state,
@@ -358,6 +358,7 @@ flux_status_json() {
      generation: ($gen | n), port: ($port | n),
      invite_code: ($invite | s), world_id: ($world | s),
      players: null, port_connections: ($conns | n),
+     windrose_plus: $wp,
      updated_at: ($now | tonumber | todate)}'
 }
 
@@ -454,7 +455,7 @@ flux_status_collect() {
     "$(flux_state_get generation 0)" "${port}" \
     "$(flux_desc_field "${desc}" '.ServerDescription_Persistent.InviteCode')" \
     "$(flux_desc_field "${desc}" '.ServerDescription_Persistent.WorldIslandId')" \
-    "${conns}" "${now}"
+    "${conns}" "${now}" "$(flux_state_get windrose_plus off)"
 }
 
 # Writes the status file (atomically). Quiet: a status file that cannot be written must never

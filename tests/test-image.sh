@@ -238,6 +238,58 @@ check "stopped inside Docker's 10 s" "1" "$(awk "BEGIN{print (${took} < 10)}")"
 check "exit code 0" "0" "$(docker inspect -f '{{.State.ExitCode}}' wrt-f)"
 docker rm -f wrt-f >/dev/null
 
+echo "== 7. WindrosePlus: map and console on, a clean stop, off again, dropped after crashes"
+new_copy g
+WPP=34567
+wp() { curl -s -m 40 -H "X-RCON-Password: $(jq -r .rcon.password "${WORK_DIR}/g/windrose_plus.json")" "$@"; }
+wp_up() { local _; for _ in $(seq 1 60); do [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${WPP}/api/health")" = "200" ] && return 0; sleep 2; done; return 1; }
+run g -e UPDATE_ON_START=false -e WINDROSE_PLUS_ENABLED=true -e WINDROSE_PLUS_DASHBOARD_PORT=${WPP} -p 127.0.0.1:${WPP}:${WPP}
+wait_for g '.state == "running"' 300
+check "with the mod: the server reaches running" "running" "$(field g .state)"
+check "status says the mod is on" "on" "$(field g .windrose_plus)"
+wp_up
+check "the dashboard answers from outside the container" "0" "$?"
+check "the dashboard did not fall back to localhost" "0" "$(docker exec wrt-g grep -c 'this PC only' /var/log/flux/dashboard.log)"
+check "no password, no status" "401" "$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${WPP}/api/status")"
+sleep 20
+check "the mod in the game reports its version" "$(docker exec wrt-g cat /opt/windroseplus/VERSION)" "$(wp "http://127.0.0.1:${WPP}/api/status" | jq -r .server.windrose_plus)"
+check "a console command makes the round trip into the game" "ok" "$(wp -H 'Content-Type: application/json' -d '{"command":"wp.status"}' "http://127.0.0.1:${WPP}/api/rcon" | jq -r .status)"
+check "the live map page is served" "200" "$(wp -o /dev/null -w '%{http_code}' "http://127.0.0.1:${WPP}/livemap")"
+pw="$(jq -r .rcon.password "${WORK_DIR}/g/windrose_plus.json")"
+check "the password is not in the container log" "0" "$(logs g | grep -cF "${pw}")"
+check "the dashboard runs as steam" "steam" "$(docker exec wrt-g sh -c 'ps -o user= -C pwsh' | head -1 | tr -d ' ')"
+echo "     idle CPU, 60 s, with WindrosePlus:"
+docker cp "$(dirname "$0")/cpu-idle.sh" wrt-g:/tmp/cpu-idle.sh && docker exec wrt-g bash /tmp/cpu-idle.sh 60 | sed 's/^/       /'
+t0=$(date +%s.%N)
+docker stop wrt-g >/dev/null
+t1=$(date +%s.%N)
+took="$(awk "BEGIN{printf \"%.1f\", ${t1}-${t0}}")"
+echo "     docker stop took ${took} s"
+check "with the mod: stopped inside 10 s" "1" "$(awk "BEGIN{print (${took} < 10)}")"
+check "with the mod: exit code 0" "0" "$(docker inspect -f '{{.State.ExitCode}}' wrt-g)"
+check "with the mod: the game closed its log" "1" "$(tail -n 3 "${WORK_DIR}/g/R5/Saved/Logs/R5.log" | grep -c 'Log file closed')"
+docker rm -f wrt-g >/dev/null
+
+run g -e UPDATE_ON_START=false
+wait_for g '.state == "running"' 300
+check "switched off: runs" "running" "$(field g .state)"
+check "switched off: status says so" "off" "$(field g .windrose_plus)"
+check "switched off: the loader is gone" "1" "$([ ! -e "${WORK_DIR}/g/R5/Binaries/Win64/dwmapi.dll" ] && echo 1 || echo 0)"
+check "switched off: no dashboard" "0" "$(docker exec wrt-g sh -c 'ps -C pwsh -o pid= | wc -l')"
+check "switched off: the settings stay" "${pw}" "$(jq -r .rcon.password "${WORK_DIR}/g/windrose_plus.json")"
+docker rm -f wrt-g >/dev/null
+
+run g -e UPDATE_ON_START=false -e WINDROSE_PLUS_ENABLED=true -e WINDROSE_PLUS_DASHBOARD_PORT=${WPP} -e FLUX_RESTART_BACKOFF=1
+for n in 1 2 3; do
+  wait_for g ".generation == ${n} and .state == \"running\"" 300
+  docker exec wrt-g kill -9 "$(docker exec wrt-g cat /home/steam/.flux/game.pid)"
+done
+wait_for g '.generation == 4 and .state == "running"' 300
+check "after three crashes the mod is left out" "disabled_after_crashes" "$(field g .windrose_plus)"
+check "and the server runs without it" "running" "$(field g .state)"
+check "and its loader is gone" "1" "$([ ! -e "${WORK_DIR}/g/R5/Binaries/Win64/dwmapi.dll" ] && echo 1 || echo 0)"
+docker rm -f wrt-g >/dev/null
+
 echo
 printf '%d passed, %d failed\n' "${pass}" "${fail}"
 [ "${fail}" = "0" ]

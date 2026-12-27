@@ -223,6 +223,7 @@ check "status: reason" "unplanned: x (exit 3)" "$(field "${st}" .last_restart_re
 check "status: planned count" "2" "$(field "${st}" .planned_restarts)"
 check "status: unplanned count" "3" "$(field "${st}" .unplanned_restarts)"
 check "status: port" "41234" "$(field "${st}" .port)"
+check "status: WindrosePlus is off unless said" "off" "$(field "${st}" .windrose_plus)"
 check "status: players is null, never a guess" "null" "$(field "${st}" .players)"
 check "status: connections" "1" "$(field "${st}" .port_connections)"
 check "status: time" "2025-11-18T11:00:00Z" "$(field "${st}" .updated_at)"
@@ -285,6 +286,55 @@ check "flux.log rotates to one .1" "1" "$([ -s "${lt}/logs/flux.log.1" ] && echo
 check "and the live file stays under the cap" "1" "$([ "$(stat -c %s "${lt}/logs/flux.log")" -le 600 ] && echo 1 || echo 0)"
 check "no second rotated copy" "1" "$(status test -e "${lt}/logs/flux.log.2")"
 rm -rf "${lt}"
+
+# --- WindrosePlus (flux-wp.sh) --------------------------------------------------------------------
+# shellcheck source=scripts/flux-wp.sh
+source scripts/flux-wp.sh
+check "wp off by default" "1" "$(WINDROSE_PLUS_ENABLED='' status flux_wp_enabled)"
+check "wp on only with true" "1" "$(WINDROSE_PLUS_ENABLED=yes status flux_wp_enabled)"
+check "wp on" "0" "$(WINDROSE_PLUS_ENABLED=true status flux_wp_enabled)"
+check "wp port default" "8780" "$(flux_wp_port '' 7777)"
+check "wp port rolled" "34567" "$(flux_wp_port 34567 7777)"
+check "wp port same as the game's refused" "1" "$(status flux_wp_port 7777 7777)"
+check "wp port word refused" "1" "$(status flux_wp_port abc 7777)"
+w="$(mktemp -d)"
+printf 'CheatManagerEnablerMod : 1\r\nKeybinds : 1\r\nMyMod : 1\r\nWindrosePlus : 0\r\n' >"${w}/mods.txt"
+flux_wp_mods_txt "${w}/mods.txt"
+check "wp mods.txt: samples off, ours on once, the owner's kept" "CheatManagerEnablerMod : 0|Keybinds : 0|MyMod : 1|WindrosePlus : 1|HeightmapExporter : 1|" "$(tr -d '\r' <"${w}/mods.txt" | grep . | tr '\n' '|')"
+cp "${w}/mods.txt" "${w}/again"; flux_wp_mods_txt "${w}/mods.txt"
+check "wp mods.txt: a second pass changes nothing" "0" "$(status cmp "${w}/mods.txt" "${w}/again")"
+flux_wp_config "${w}/c.json" 34567 generated
+check "wp config: seeded" "34567 true generated" "$(jq -r '"\(.server.http_port) \(.rcon.enabled) \(.rcon.password)"' "${w}/c.json")"
+printf '\xEF\xBB\xBF{"rcon":{"password":"mine","enabled":false},"multipliers":{"xp":2}}\r\n' >"${w}/c.json"
+flux_wp_config "${w}/c.json" 40000 generated
+check "wp config: the owner's password and settings are kept" "40000 true mine 2" "$(jq -r '"\(.server.http_port) \(.rcon.enabled) \(.rcon.password) \(.multipliers.xp)"' "${w}/c.json")"
+m="$(stat -c %Y.%i "${w}/c.json")"; flux_wp_config "${w}/c.json" 40000 other
+check "wp config: nothing written without a change" "${m}" "$(stat -c %Y.%i "${w}/c.json")"
+printf '{"rcon":{"password":"changeme"}}' >"${w}/c.json"; flux_wp_config "${w}/c.json" 40000 generated
+check "wp config: changeme is replaced" "generated" "$(jq -r .rcon.password "${w}/c.json")"
+printf '{broken' >"${w}/c.json"
+check "wp config: invalid JSON refused" "1" "$(status flux_wp_config "${w}/c.json" 40000 generated)"
+check "wp config: and left alone" "{broken" "$(cat "${w}/c.json")"
+check "wp password is 24 characters" "24" "$(flux_wp_password | tr -d '\n' | wc -c)"
+# A fake image payload and install: copy, keep the owner's files, disable.
+FLUX_WP_SRC="${w}/src"; FLUX_LOG=""
+mkdir -p "${w}/src/loader/ue4ss/Mods/shared" "${w}/src/mod/Scripts" "${w}/src/mod/Mods" "${w}/src/server" "${w}/src/tools" "${w}/src/config" "${w}/s/R5/Binaries/Win64"
+for f in loader/dwmapi.dll loader/ue4ss/UE4SS.dll loader/ue4ss/Mods/mods.txt UE4SS-settings.ini mod/Scripts/main.lua mod/enabled.txt server/windrose_plus_server.ps1 config/a.default.ini HeightmapExporter.dll; do echo x >"${w}/src/${f}"; done
+echo 9.9.9 >"${w}/src/VERSION"
+check "wp prepare prints the port" "34567" "$(WINDROSE_PLUS_DASHBOARD_PORT=34567 flux_wp_prepare "${w}/s" 7777 2>/dev/null)"
+check "wp prepare installed everything" "0" "$(status flux_wp_installed "${w}/s")"
+echo mine >"${w}/s/R5/Binaries/Win64/ue4ss/Mods/WindrosePlus/Mods/own.lua"
+echo 10.0.0 >"${w}/src/VERSION"
+flux_wp_copy "${w}/s"
+check "wp update keeps the owner's Lua mods" "mine" "$(cat "${w}/s/R5/Binaries/Win64/ue4ss/Mods/WindrosePlus/Mods/own.lua")"
+flux_wp_disable "${w}/s"
+check "wp disable removes the loader" "1" "$(status test -e "${w}/s/R5/Binaries/Win64/dwmapi.dll")"
+check "wp disable keeps the settings" "0" "$(status test -e "${w}/s/windrose_plus.json")"
+check "wp disabled is not installed (it is restored next time)" "1" "$(status flux_wp_installed "${w}/s")"
+mkdir -p "${w}/u/R5/Binaries/Win64"; echo own >"${w}/u/R5/Binaries/Win64/dwmapi.dll"; flux_wp_disable "${w}/u"
+check "wp disable never touches a loader it did not install" "0" "$(status test -e "${w}/u/R5/Binaries/Win64/dwmapi.dll")"
+check "wp prepare without a game install fails" "1" "$(status flux_wp_prepare "${w}/empty" 7777)"
+rm -rf "${w}"
 
 # --- flux-windrose -------------------------------------------------------------------------------
 check "flux-windrose with no command is a usage error" "64" "$(scripts/flux-windrose >/dev/null 2>&1; echo $?)"
