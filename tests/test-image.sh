@@ -259,6 +259,7 @@ check "a console command makes the round trip into the game" "ok" "$(wp -H 'Cont
 check "the live map page is served" "200" "$(wp -o /dev/null -w '%{http_code}' "http://127.0.0.1:${WPP}/livemap")"
 pw="$(jq -r .rcon.password "${WORK_DIR}/g/windrose_plus.json")"
 check "the password is not in the container log" "0" "$(logs g | grep -cF "${pw}")"
+check "nothing on the volume belongs to root" "" "$(find "${WORK_DIR}/g" -uid 0 -print -quit)"
 check "the dashboard runs as steam" "steam" "$(docker exec wrt-g sh -c 'ps -o user= -C pwsh' | head -1 | tr -d ' ')"
 echo "     idle CPU, 60 s, with WindrosePlus:"
 docker cp "$(dirname "$0")/cpu-idle.sh" wrt-g:/tmp/cpu-idle.sh && docker exec wrt-g bash /tmp/cpu-idle.sh 60 | sed 's/^/       /'
