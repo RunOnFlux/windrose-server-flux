@@ -197,8 +197,10 @@ run d -e UPDATE_ON_START=false -e FLUX_RESTART_MAX_ATTEMPTS=1 -e FLUX_RESTART_BA
 wait_for d '.state == "running"' 240
 pid="$(docker exec wrt-d cat /home/steam/.flux/game.pid)"
 docker exec wrt-d kill -9 "${pid}"
+# (The pid file is gone between generations: wait for the new pid, not merely for a different one.)
 for _ in $(seq 1 60); do
-  [ "$(docker exec wrt-d cat /home/steam/.flux/game.pid 2>/dev/null)" != "${pid}" ] && [ "$(field d .generation)" = "2" ] && break
+  now="$(docker exec wrt-d cat /home/steam/.flux/game.pid 2>/dev/null)"
+  [ -n "${now}" ] && [ "${now}" != "${pid}" ] && [ "$(field d .generation)" = "2" ] && break
   sleep 1
 done
 check "one crash is within the budget" "true" "$(docker inspect -f '{{.State.Running}}' wrt-d)"
