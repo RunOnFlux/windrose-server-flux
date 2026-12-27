@@ -85,25 +85,33 @@ flux_wp_installed() {
 }
 
 # $1 = the install dir. Copies the loader, the mod and the dashboard into it. The owner's Lua mods
-# (ue4ss/Mods/WindrosePlus/Mods), mods.txt lines and config overrides are kept.
+# (ue4ss/Mods/WindrosePlus/Mods), mods.txt lines and windrose_plus.json are kept; the loader's own
+# files (UE4SS-settings.ini, Mods/shared) follow the image, as Windrose+'s installer does.
+# Run as the steam user: the volume is the owner's, and a symlink there must not steer a root write.
 flux_wp_copy() {
   local s="$1" src="${FLUX_WP_SRC}" win="$1/R5/Binaries/Win64" mods mod
   mods="${win}/ue4ss/Mods"
   mod="${mods}/WindrosePlus"
   [ -d "${win}" ] || return 1
-  # The marker goes last: a copy cut short is redone at the next start.
-  rm -f "${s}/windrose_plus/.flux-version"
+  # .flux-managed first: from here on a disable takes the loader out, however far the copy got.
+  # .flux-version last: a copy cut short is redone at the next start.
+  mkdir -p "${s}/windrose_plus" && : >"${s}/windrose_plus/.flux-managed" || return 1
+  rm -f "${s}/windrose_plus/.flux-version" "${win}/dwmapi.dll"
   mkdir -p "${mods}" "${mod}" "${mods}/HeightmapExporter/dlls" "${s}/windrose_plus/config" \
     "${s}/windrose_plus_data/logs" "${s}/windrose_plus_data/rcon" || return 1
-  cp -f "${src}/loader/dwmapi.dll" "${win}/dwmapi.dll" || return 1
   cp -f "${src}/loader/ue4ss/UE4SS.dll" "${win}/ue4ss/UE4SS.dll" || return 1
   cp -f "${src}/UE4SS-settings.ini" "${win}/ue4ss/UE4SS-settings.ini" || return 1
   [ -f "${mods}/mods.txt" ] || cp "${src}/loader/ue4ss/Mods/mods.txt" "${mods}/mods.txt" || return 1
-  [ -d "${mods}/shared" ] || cp -R "${src}/loader/ue4ss/Mods/shared" "${mods}/shared" || return 1
+  rm -rf "${mods}/shared"
+  cp -R "${src}/loader/ue4ss/Mods/shared" "${mods}/shared" || return 1
   rm -rf "${mod}/Scripts"
   cp -R "${src}/mod/Scripts" "${mod}/Scripts" || return 1
   cp -f "${src}/mod/enabled.txt" "${mod}/enabled.txt" || return 1
-  [ -d "${mod}/Mods" ] || cp -R "${src}/mod/Mods" "${mod}/Mods" || return 1
+  # (A link left by another image to a folder that is gone counts as no folder.)
+  if [ ! -e "${mod}/Mods" ]; then
+    rm -f "${mod}/Mods"
+    cp -R "${src}/mod/Mods" "${mod}/Mods" || return 1
+  fi
   cp -f "${src}/HeightmapExporter.dll" "${mods}/HeightmapExporter/dlls/main.dll" || return 1
   printf '1\n' >"${mods}/HeightmapExporter/enabled.txt"
   flux_wp_mods_txt "${mods}/mods.txt" || return 1
@@ -111,6 +119,8 @@ flux_wp_copy() {
   cp -R "${src}/server" "${s}/windrose_plus/server" || return 1
   cp -R "${src}/tools" "${s}/windrose_plus/tools" || return 1
   cp -f "${src}"/config/*.default.ini "${s}/windrose_plus/config/" || return 1
+  # The loader last: the game never loads a half-copied install.
+  cp -f "${src}/loader/dwmapi.dll" "${win}/dwmapi.dll" || return 1
   flux_wp_version >"${s}/windrose_plus/.flux-version"
 }
 
@@ -118,8 +128,9 @@ flux_wp_copy() {
 # volume's dwmapi.dll), only when this image put it there. Settings and mods stay.
 flux_wp_disable() {
   local s="$1"
-  [ -e "${s}/windrose_plus/.flux-version" ] || return 0
-  rm -f "${s}/R5/Binaries/Win64/dwmapi.dll"
+  [ -e "${s}/windrose_plus/.flux-managed" ] || return 0
+  # The markers go with it, so a loader the owner puts there afterwards is theirs.
+  rm -f "${s}/R5/Binaries/Win64/dwmapi.dll" "${s}/windrose_plus/.flux-managed" "${s}/windrose_plus/.flux-version"
 }
 
 # $1 = the install dir, $2 = the game's port. Installs and configures; prints the dashboard port.

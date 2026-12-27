@@ -300,26 +300,28 @@ await_game_exit() {
 # WindrosePlus (opt-in, scripts/flux-wp.sh)
 # ---------------------------------------------------------------------------------------------
 
+# Runs a flux-wp.sh function as the steam user: everything it writes is on the owner's volume, where
+# a symlink must not steer a write by root. Its log lines go to the container log.
+wp_as_steam() {
+  # shellcheck disable=SC2016  # expanded by the inner shell
+  as_steam env FLUX_LOG="" bash -c 'source /opt/flux/flux-lib.sh; source /opt/flux/flux-wp.sh; "$@"' flux-wp "$@"
+}
+
 # Puts the mod in or takes its loader out, before each generation. Sets wp_port.
 setup_windrose_plus() {
   wp_port=""
   if ! flux_wp_enabled || [ "${wp_dropped}" = "1" ]; then
-    flux_wp_disable "${s}"
+    wp_as_steam flux_wp_disable "${s}"
     [ "${wp_dropped}" = "1" ] || flux_state_set windrose_plus off
     return 0
   fi
-  if wp_port="$(flux_wp_prepare "${s}" "${SERVER_PORT}")"; then
+  if wp_port="$(wp_as_steam flux_wp_prepare "${s}" "${SERVER_PORT}")"; then
     flux_state_set windrose_plus on
   else
     wp_port=""
-    flux_wp_disable "${s}"
+    wp_as_steam flux_wp_disable "${s}"
     flux_state_set windrose_plus failed
   fi
-  # Everything was written as root; the game, the mod and the dashboard run as steam.
-  local path
-  for path in windrose_plus windrose_plus_data windrose_plus.json R5/Binaries/Win64/ue4ss R5/Binaries/Win64/dwmapi.dll; do
-    [ -e "${s}/${path}" ] && chown -R steam:steam "${s}/${path}" 2>/dev/null
-  done
   return 0
 }
 
@@ -330,8 +332,12 @@ dashboard() {
   trap '[ -n "${child}" ] && kill -KILL "${child}" 2>/dev/null; exit 0' TERM
   while [ "${tries}" -lt 5 ]; do
     flux_rotate_log "${log}" 2097152
-    as_steam env HOME=/home/steam WINDROSEPLUS_CATALOG_BUILD=0 "${FLUX_WP_PWSH}" -NoProfile -NonInteractive \
-      -File "${s}/windrose_plus/server/windrose_plus_server.ps1" -GameDir "${s}" >>"${log}" 2>&1 &
+    # exec, so that ${child} is pwsh itself and not a shell around it.
+    (
+      exec setpriv --reuid=steam --regid=steam --init-groups \
+        env HOME=/home/steam WINDROSEPLUS_CATALOG_BUILD=0 "${FLUX_WP_PWSH}" -NoProfile -NonInteractive \
+        -File "${s}/windrose_plus/server/windrose_plus_server.ps1" -GameDir "${s}"
+    ) >>"${log}" 2>&1 &
     child=$!
     wait "${child}"
     tries=$((tries + 1))
@@ -339,6 +345,8 @@ dashboard() {
     sleep 10 &
     wait $!
   done
+  flux_state_set windrose_plus dashboard_down
+  flux_log "ERROR the WindrosePlus dashboard keeps ending; leaving it stopped until the next server restart (see ${log})"
 }
 
 # Kills what a generation leaves: the helpers, Wine's server and services, the display.
@@ -384,7 +392,7 @@ ticker() {
 # The game writes ServerDescription.json only once it has run. Run it, wait for the file, stop it.
 first_boot_generate() {
   flux_log "first boot: ServerDescription.json does not exist yet; starting the server once to create it"
-  flux_wp_disable "${s}"
+  wp_as_steam flux_wp_disable "${s}"
   launch_game
   for _ in $(seq 1 "${FLUX_FIRST_BOOT_WAIT}"); do
     [ -f "${desc}" ] && break
@@ -553,6 +561,14 @@ while true; do
     now="$(date -u +%s)"
     read -r -a restart_history <<<"$(flux_restarts_in_window "${now}" "${FLUX_RESTART_WINDOW}" "${restart_history[@]}")"
     restart_history+=("${now}")
+    # Before the budget: with a small FLUX_RESTART_MAX_ATTEMPTS the mod still has to be tried without.
+    wp_limit="${FLUX_WP_CRASH_LIMIT}"
+    [ "${FLUX_RESTART_MAX_ATTEMPTS}" -lt "${wp_limit}" ] && wp_limit="${FLUX_RESTART_MAX_ATTEMPTS}"
+    if flux_wp_enabled && [ "${wp_dropped}" = "0" ] && [ "${#restart_history[@]}" -ge "${wp_limit}" ]; then
+      wp_dropped=1
+      flux_state_set windrose_plus disabled_after_crashes
+      flux_log "WARN ${#restart_history[@]} crashes with WindrosePlus on: leaving it out until the container is restarted"
+    fi
     if flux_budget_spent "${#restart_history[@]}" "${FLUX_RESTART_MAX_ATTEMPTS}"; then
       flux_log "${reason}: ${#restart_history[@]} crashes within ${FLUX_RESTART_WINDOW}s (more than the ${FLUX_RESTART_MAX_ATTEMPTS} allowed), so restarting it here is not working. Ending the container so the platform can rebuild or move it (42)."
       flux_state_set state stopped
@@ -560,11 +576,6 @@ while true; do
       exit 42
     fi
     next_update="none"
-    if flux_wp_enabled && [ "${wp_dropped}" = "0" ] && [ "${#restart_history[@]}" -ge "${FLUX_WP_CRASH_LIMIT}" ]; then
-      wp_dropped=1
-      flux_state_set windrose_plus disabled_after_crashes
-      flux_log "WARN ${#restart_history[@]} crashes with WindrosePlus on: leaving it out until the container is restarted"
-    fi
   else
     flux_state_set planned_restarts $(($(flux_state_get planned_restarts 0) + 1))
     next_update="fast"

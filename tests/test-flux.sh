@@ -333,6 +333,17 @@ check "wp disable keeps the settings" "0" "$(status test -e "${w}/s/windrose_plu
 check "wp disabled is not installed (it is restored next time)" "1" "$(status flux_wp_installed "${w}/s")"
 mkdir -p "${w}/u/R5/Binaries/Win64"; echo own >"${w}/u/R5/Binaries/Win64/dwmapi.dll"; flux_wp_disable "${w}/u"
 check "wp disable never touches a loader it did not install" "0" "$(status test -e "${w}/u/R5/Binaries/Win64/dwmapi.dll")"
+# A copy that fails half way leaves no loader behind.
+rm "${w}/src/HeightmapExporter.dll"; rm -rf "${w}/h"; mkdir -p "${w}/h/R5/Binaries/Win64"
+check "wp a failed copy is a failed prepare" "1" "$(status flux_wp_prepare "${w}/h" 7777)"
+check "wp a failed copy leaves no loader" "1" "$(status test -e "${w}/h/R5/Binaries/Win64/dwmapi.dll")"
+echo x >"${w}/src/HeightmapExporter.dll"
+mkdir -p "${w}/l/R5/Binaries/Win64/ue4ss/Mods/WindrosePlus"; ln -s ../gone "${w}/l/R5/Binaries/Win64/ue4ss/Mods/WindrosePlus/Mods"
+check "wp a dangling Mods link from another image does not block the install" "0" "$(status flux_wp_copy "${w}/l")"
+echo old >"${w}/l/R5/Binaries/Win64/ue4ss/Mods/shared/stale.lua"; flux_wp_copy "${w}/l"
+check "wp the loader's shared files follow the image" "1" "$(status test -e "${w}/l/R5/Binaries/Win64/ue4ss/Mods/shared/stale.lua")"
+flux_wp_disable "${w}/l"; echo own >"${w}/l/R5/Binaries/Win64/dwmapi.dll"; flux_wp_disable "${w}/l"
+check "wp a loader put there after a disable is the owner's" "0" "$(status test -e "${w}/l/R5/Binaries/Win64/dwmapi.dll")"
 check "wp prepare without a game install fails" "1" "$(status flux_wp_prepare "${w}/empty" 7777)"
 rm -rf "${w}"
 

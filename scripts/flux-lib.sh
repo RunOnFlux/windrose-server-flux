@@ -341,7 +341,7 @@ flux_port_connections() {
 #   $5 last restart reason (may be empty)  $6 planned restarts  $7 unplanned restarts
 #   $8 generation  $9 port  ${10} invite code (may be empty)  ${11} world id (may be empty)
 #   ${12} established TCP connections to the port (may be empty)
-#   ${13} epoch seconds now  ${14} WindrosePlus: off, on, failed or disabled_after_crashes
+#   ${13} epoch seconds now  ${14} WindrosePlus: off, on, failed, dashboard_down or disabled_after_crashes
 # "players" is always null: Windrose has no query port and its log's join/leave lines are not
 # verified (README, "Players"). Empty values become null.
 flux_status_json() {
