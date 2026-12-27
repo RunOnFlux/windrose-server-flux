@@ -259,6 +259,10 @@ check "no password, no status" "401" "$(curl -s -m 10 -o /dev/null -w '%{http_co
 sleep 20
 check "the mod in the game reports its version" "$(docker exec wrt-g cat /opt/windroseplus/VERSION)" "$(wp "http://127.0.0.1:${WPP}/api/status" | jq -r .server.windrose_plus)"
 check "a console command makes the round trip into the game" "ok" "$(wp -H 'Content-Type: application/json' -d '{"command":"wp.status"}' "http://127.0.0.1:${WPP}/api/rcon" | jq -r .status)"
+# The games hub sends the password in the body, with no header.
+body_rcon() { curl -s -m 40 -H 'Content-Type: application/json' -d "$(jq -cn --arg p "$1" '{command:"wp.status",password:$p}')" "${@:2}" "http://127.0.0.1:${WPP}/api/rcon"; }
+check "a command with the password in the body makes the round trip" "ok" "$(body_rcon "$(jq -r .rcon.password "${WORK_DIR}/g/windrose_plus.json")" | jq -r .status)"
+check "a wrong password in the body is refused" "401" "$(body_rcon nope -o /dev/null -w '%{http_code}')"
 check "the live map page is served" "200" "$(wp -o /dev/null -w '%{http_code}' "http://127.0.0.1:${WPP}/livemap")"
 pw="$(jq -r .rcon.password "${WORK_DIR}/g/windrose_plus.json")"
 check "the password is not in the container log" "0" "$(logs g | grep -cF "${pw}")"
