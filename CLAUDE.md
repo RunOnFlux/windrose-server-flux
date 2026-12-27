@@ -102,7 +102,9 @@ All measured on the real game, 2026-11-18.
   Disconnected Accounts` is a list of `{:2}. {}` lines. Until verified, `players` stays null and the scheduled restart does not wait.
 - **flux.log is not on the synced volume** (`/var/log/flux`, 5 MB then one `.1`), nor is the status file (`/home/steam/.flux`).
   `flux_banner` prints the FluxCloud banner at container start and at every generation; its text is tested.
-- **No third-party mods**: no RCON DLLs, UE4SS or WindrosePlus. The stock image had hooks for them; they are gone on purpose.
+- **No mods unless asked for**: no RCON DLLs. WindrosePlus (with UE4SS) is the one exception, opt-in with
+  `WINDROSE_PLUS_ENABLED=true` (`scripts/flux-wp.sh`, README "WindrosePlus"). It must never keep the game down, and
+  everything it writes on the volume is written as `steam` (a symlink there must not steer a root write).
 - **The scheduled CI run publishes only with something to apply** (`.github/ci/needs-rebuild.sh`): urgent security updates,
   or commits on main since the published `:latest` that touch the image inputs. Wine and DepotDownloader are pinned tarballs,
   not apt: moving either is a deliberate bump of the version AND the sha256, then a real test.

@@ -94,10 +94,31 @@ game's own "CTRL-C TO FORCE QUIT", so the supervisor never sends two. The game m
 
 ## Scheduled restart
 
-Windrose has no RCON, no admin console and no broadcast, and this image adds no mod that could (no UE4SS, no
-WindrosePlus). So **players cannot be warned in game**, and `FLUX_RESTART_WARN_MINUTES` does nothing. The restart happens **at
+Windrose has no RCON, no admin console and no broadcast, and the opt-in WindrosePlus (below) adds no
+broadcast either. So **players cannot be warned in game**, and `FLUX_RESTART_WARN_MINUTES` does nothing. The restart happens **at
 the set time, whoever is online**: the save at exit makes it safe, but connected players are dropped and reconnect after
 about 35 s. Pick a quiet hour.
+
+## WindrosePlus: live map and console (opt-in)
+
+Off by default. `WINDROSE_PLUS_ENABLED=true` installs [WindrosePlus](https://github.com/HumanGenome/WindrosePlus)
+(MIT) with its UE4SS loader into the volume, and runs its web dashboard (live map, console) on
+`WINDROSE_PLUS_DASHBOARD_PORT` (default `8780`, TCP, plain HTTP: publish it, and put it behind HTTPS). Versions are
+pinned by checksum in the Dockerfile (mod 1.3.31); nothing is downloaded at start.
+
+| | |
+|---|---|
+| Password | Generated into `windrose_plus.json` (`rcon.password`) on the volume, never an environment variable. An owner's own value is kept |
+| `rcon.enabled`, `server.http_port` | Written by the supervisor on every start. To turn the console off, turn the mod off |
+| Turning it off | The loader (`dwmapi.dll`) is removed; the settings and Lua mods stay |
+| Crashes | 3 unplanned restarts inside the window (or `FLUX_RESTART_MAX_ATTEMPTS`, if lower) leave the mod out until the container restarts |
+| Status | `windrose_plus`: `off`, `on`, `failed`, `dashboard_down` or `disabled_after_crashes` |
+| Not offered | Multipliers (they need the PAK builder), kick and ban (need a native component), character repair |
+
+Measured 2026-12-27, game 0.10.0.9.32, nobody online: it loads, the dashboard answers, a console command reaches the
+game and the stop still saves; idle CPU 0.03 to 0.08 core more than without it (three runs on one host), and about 150 MB more
+for the dashboard. **Not measured: the map with a player in the world** (its terrain is written when one joins).
+The image is about 200 MB larger for everyone.
 
 ## Players
 

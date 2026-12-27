@@ -7,10 +7,43 @@
 # adds is fsync Wine, a supervisor (restart in place, crash budget, save-friendly stop), a
 # scheduled restart (at the time: Windrose gives no way to see players), a status file and world helpers for the
 # games hub. See README.md.
+# Opt-in (WINDROSE_PLUS_ENABLED=true): WindrosePlus, for a live map and a console. See
+# scripts/flux-wp.sh.
 # The base. CI builds it pinned to the digest it resolved and records that digest in the
 # org.opencontainers.image.base.digest label, which the scheduled check compares against
 # (.github/ci/needs-rebuild.sh).
 ARG BASE_IMAGE=ubuntu:22.04
+
+# WindrosePlus and what it needs, all PINNED by version AND checksum and baked in: nothing is
+# downloaded when a server starts. Moving any of them is a deliberate change, tested on a real
+# server (the loader and the DLL read the game's memory, so a game update can break them).
+FROM ${BASE_IMAGE} AS windroseplus
+ARG WINDROSE_PLUS_VERSION=1.3.31
+ARG WINDROSE_PLUS_SHA256=1abd3c62e039b86113e06b77ad8a6c2a67f7060cb3c4dc915e95fc74225665b8
+ARG HEIGHTMAP_EXPORTER_SHA256=238fc6e44955d1467cf03d91897135a2bb17a6cfff7231ca3c14232357f77d54
+# The UE4SS build that WindrosePlus version is tested with (its install.ps1 names it).
+ARG UE4SS_BUILD=v3.0.1-944-g0196ef29
+ARG UE4SS_SHA256=b7be182458695a95d5d862d0a5f279e23fa5ef5b93566648e181191958ea45bd
+ARG PWSH_VERSION=7.6.11
+ARG PWSH_SHA256=8c0150127a24e1d2058b725d205fde9c64217934f9ff7bb1b5e14ccc68a2d798
+RUN apt-get update -y && apt-get install -y --no-install-recommends ca-certificates wget unzip && \
+    wp="https://github.com/HumanGenome/WindrosePlus/releases/download/v${WINDROSE_PLUS_VERSION}" && \
+    wget -qO /tmp/wp.zip "${wp}/WindrosePlus.zip" && \
+    wget -qO /tmp/HeightmapExporter.dll "${wp}/HeightmapExporter.dll" && \
+    wget -qO /tmp/ue4ss.zip "https://github.com/UE4SS-RE/RE-UE4SS/releases/download/experimental/UE4SS_${UE4SS_BUILD}.zip" && \
+    wget -qO /tmp/pwsh.tar.gz "https://github.com/PowerShell/PowerShell/releases/download/v${PWSH_VERSION}/powershell-${PWSH_VERSION}-linux-x64.tar.gz" && \
+    printf '%s  %s\n' "${WINDROSE_PLUS_SHA256}" /tmp/wp.zip "${HEIGHTMAP_EXPORTER_SHA256}" /tmp/HeightmapExporter.dll \
+      "${UE4SS_SHA256}" /tmp/ue4ss.zip "${PWSH_SHA256}" /tmp/pwsh.tar.gz | sha256sum -c - && \
+    mkdir -p /tmp/x /out/pwsh /out/wp/loader /out/wp/tools && \
+    unzip -q /tmp/wp.zip -d /tmp/x && \
+    unzip -q /tmp/ue4ss.zip -d /out/wp/loader && \
+    tar -xzf /tmp/pwsh.tar.gz -C /out/pwsh && chmod 0755 /out/pwsh/pwsh && \
+    cp -r /tmp/x/WindrosePlus /out/wp/mod && \
+    cp -r /tmp/x/server /tmp/x/config /tmp/x/UE4SS-settings.ini /tmp/x/LICENSE /tmp/x/THIRD-PARTY-NOTICES.md /out/wp/ && \
+    cp /tmp/x/tools/generateTiles.ps1 /out/wp/tools/ && cp -r /tmp/x/tools/lib /out/wp/tools/lib && \
+    cp /tmp/HeightmapExporter.dll /out/wp/ && \
+    echo "${WINDROSE_PLUS_VERSION}" >/out/wp/VERSION
+
 FROM ${BASE_IMAGE}
 
 ARG DEBIAN_FRONTEND=noninteractive
@@ -56,7 +89,9 @@ RUN apt-get update -y && \
     mkdir -p /home/steam/server /home/steam/server-files /home/steam/.flux /var/log/flux && \
     chown steam:steam /home/steam/server-files /home/steam/.flux
 
-COPY scripts/flux-lib.sh scripts/flux-entrypoint.sh scripts/flux-scheduler.sh scripts/flux-windrose /opt/flux/
+COPY --from=windroseplus /out/pwsh /opt/pwsh
+COPY --from=windroseplus /out/wp /opt/windroseplus
+COPY scripts/flux-lib.sh scripts/flux-wp.sh scripts/flux-entrypoint.sh scripts/flux-scheduler.sh scripts/flux-windrose /opt/flux/
 # /home/steam/server/init.sh is the stock image's entrypoint. A Flux spec made for it may wrap it
 # (`commands`), and a spec keeps its commands when only the repotag changes, so the name stays.
 RUN chmod 0755 /opt/flux/* && \
@@ -79,6 +114,8 @@ ENV PATH=/opt/wine/bin:${PATH} \
     WINEDEBUG=fixme-all \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
     UPDATE_ON_START=true \
+    POWERSHELL_TELEMETRY_OPTOUT=1 \
+    POWERSHELL_UPDATECHECK=Off \
     FLUX_IMAGE_VERSION=${FLUX_IMAGE_VERSION} \
     FLUX_WINE_VERSION=${WINE_VERSION}
 
