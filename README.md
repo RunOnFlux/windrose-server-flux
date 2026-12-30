@@ -68,7 +68,8 @@ matches the file writes nothing (no Syncthing churn).
 Volume: `/home/steam/server-files` holds the whole Windows install plus the saves (the Flux spec mounts
 `g:/home/steam/server-files`). Everything this image writes for itself is outside it:
 `/home/steam/.flux/` (status, run state) and `/var/log/flux/` (`flux.log` 5 MB then one `.1`, `wine.log`,
-`depotdownloader.log`). The Wine prefix is created in the container on its first start (13 to 15 s).
+`depotdownloader.log`, and the game's own log in `game/`: `R5/Saved/Logs` on the volume is a link
+there, so the standby node never gets the log). The Wine prefix is created in the container on its first start (13 to 15 s).
 
 ## How a stop works (measured on the real game, 2026-11-18)
 

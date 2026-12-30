@@ -270,6 +270,21 @@ check "worlds: backup time" "2025-11-18T11:00:00Z" "$(field "${w}" '.backups[0].
 w="$(flux_worlds_json "${tmp}/none")"
 check "worlds: nothing installed is still valid JSON" "null 0" "$(field "${w}" '[(.world_id|tostring), (.backups|length)]|join(" ")')"
 
+# --- the game's log folder: a link out of the synced volume ---------------------------------------
+gl="$(mktemp -d)"
+mkdir -p "${gl}/R5/Saved/Logs" && echo old >"${gl}/R5/Saved/Logs/R5.log"
+flux_logs_off_sync "${gl}/R5/Saved/Logs" "${gl}/local/game"
+check "Saved/Logs is a link to the local folder" "${gl}/local/game" "$(readlink "${gl}/R5/Saved/Logs")"
+check "the older log was moved there" "old" "$(cat "${gl}/local/game/R5.log")"
+flux_logs_off_sync "${gl}/R5/Saved/Logs" "${gl}/local/game"
+check "a second run leaves no link inside the folder" "1" "$(find "${gl}/local/game" -mindepth 1 | wc -l)"
+flux_logs_off_sync "${gl}/new/R5/Saved/Logs" "${gl}/local/game"
+check "a volume with no Saved yet gets the link" "${gl}/local/game" "$(readlink "${gl}/new/R5/Saved/Logs")"
+mkdir -p "${gl}/S2/Logs" && echo keep >"${gl}/S2/Logs/a" && : >"${gl}/file"
+flux_logs_off_sync "${gl}/S2/Logs" "${gl}/file/game"
+check "a target that cannot be made leaves the logs where they were" "keep" "$(cat "${gl}/S2/Logs/a")"
+rm -rf "${gl}"
+
 # --- flux.log: local, rotated; the start-up banner -----------------------------------------------
 lt="$(mktemp -d)"
 rule='====================================================================='

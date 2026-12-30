@@ -65,6 +65,14 @@ wait_for() {
   return 1
 }
 logs() { docker logs "wrt-$1" 2>&1; }
+# game_logs <name>: a copy of the game's own log folder. It is inside the container, not on the
+# volume, so this works for a stopped one too.
+game_logs() {
+  local out="${WORK_DIR}/$1-logs"
+  rm -rf "${out}"
+  docker cp "wrt-$1:/var/log/flux/game" "${out}" >/dev/null 2>&1
+  printf '%s' "${out}"
+}
 desc() { tr -d '\r' <"${WORK_DIR}/$1/R5/ServerDescription.json" | jq -r "$2"; }
 # bound <name> <port> <table: udp|udp6|tcp|tcp6> <state hex: 07 for a bound UDP socket, 0A for a
 # listening TCP one>: how many such sockets the container has, from /proc/net.
@@ -107,8 +115,10 @@ check "ServerName from the environment" "fluxtest" "$(desc a .ServerDescription_
 check "the port is in the file" "${PORT}" "$(desc a .ServerDescription_Persistent.DirectConnectionServerPort)"
 check "WorldIslandId unchanged" "${world}" "$(desc a .ServerDescription_Persistent.WorldIslandId)"
 check "PersistentServerId unchanged" "${server_id}" "$(desc a .ServerDescription_Persistent.PersistentServerId)"
-check "the world loaded (waiting for the first account)" "1" "$(grep -c 'WaitingForFirstAccount' "${WORK_DIR}/a/R5/Saved/Logs/R5.log" | awk '{print ($1>0)}')"
+check "the world loaded (waiting for the first account)" "1" "$(grep -c 'WaitingForFirstAccount' "$(game_logs a)/R5.log" | awk '{print ($1>0)}')"
 check "status.json is not on the synced volume" "1" "$([ ! -e "${WORK_DIR}/a/status.json" ] && [ ! -e "${WORK_DIR}/a/.flux" ] && docker exec wrt-a test -f /home/steam/.flux/status.json && echo 1 || echo 0)"
+check "the game's log folder is a link out of the synced volume" "/var/log/flux/game" "$(readlink "${WORK_DIR}/a/R5/Saved/Logs")"
+check "no game log on the synced volume" "" "$(find "${WORK_DIR}/a/R5/Saved" -name 'R5*.log' -print -quit)"
 check "flux.log is not on the synced volume" "1" "$(docker exec wrt-a test -s /var/log/flux/flux.log && [ -z "$(find "${WORK_DIR}/a" -name 'flux.log*' -print -quit)" ] && echo 1 || echo 0)"
 check "status: game version from ServerDescription" "$(desc a .DeploymentId)" "$(field a .game_version)"
 check "status: world id" "${world}" "$(field a .world_id)"
@@ -140,9 +150,9 @@ took="$(awk "BEGIN{printf \"%.1f\", ${t1}-${t0}}")"
 echo "     docker stop took ${took} s"
 check "docker stop is inside Docker's 10 s" "1" "$(awk "BEGIN{print (${took} < 10)}")"
 check "docker stop exit code is 0" "0" "$(docker inspect -f '{{.State.ExitCode}}' wrt-a)"
-check "the game was asked once, with Ctrl+C" "1" "$(grep -c 'Engine exit requested (reason: ConsoleCtrl RequestExit)' "${WORK_DIR}/a/R5/Saved/Logs/R5.log")"
-check "the game saved on the way out" "1" "$([ "$(grep -c 'Save backup has finished successfully' "${WORK_DIR}/a/R5/Saved/Logs/R5.log")" -ge 1 ] && echo 1 || echo 0)"
-check "the game closed its log" "1" "$(tail -n 3 "${WORK_DIR}/a/R5/Saved/Logs/R5.log" | grep -c 'Log file closed')"
+check "the game was asked once, with Ctrl+C" "1" "$(grep -c 'Engine exit requested (reason: ConsoleCtrl RequestExit)' "$(game_logs a)/R5.log")"
+check "the game saved on the way out" "1" "$([ "$(grep -c 'Save backup has finished successfully' "$(game_logs a)/R5.log")" -ge 1 ] && echo 1 || echo 0)"
+check "the game closed its log" "1" "$(tail -n 3 "$(game_logs a)/R5.log" | grep -c 'Log file closed')"
 check "the stop is not a crash (no restart after it)" "1" "$(logs a | tail -n 3 | grep -c 'stopped on request')"
 docker rm -f wrt-a >/dev/null
 
@@ -162,7 +172,7 @@ check "the scheduled restart happened, in place" "1" "$(field b .planned_restart
 check "its marker starts with planned:" "planned: scheduled restart at ${restart_at}" "$(field b .last_restart_reason)"
 check "it was not counted as a crash" "0" "$(field b .unplanned_restarts)"
 check "the container was not restarted" "0" "$(docker inspect -f '{{.RestartCount}}' wrt-b)"
-check "the game saved before the restart" "1" "$(cat "${WORK_DIR}"/b/R5/Saved/Logs/R5-backup-*.log | grep -c 'Save backup has finished successfully' | awk '{print ($1>0)}')"
+check "the game saved before the restart" "1" "$(cat "$(game_logs b)"/R5-backup-*.log | grep -c 'Save backup has finished successfully' | awk '{print ($1>0)}')"
 check "the restart updated first (fast, no re-hash)" "1" "$(logs b | grep -c 'fast, attempt 1')"
 check "it is back as generation 2" "2" "$(field b .generation)"
 check "world unchanged after the restart" "${world}" "$(desc b .ServerDescription_Persistent.WorldIslandId)"
@@ -278,7 +288,7 @@ took="$(awk "BEGIN{printf \"%.1f\", ${t1}-${t0}}")"
 echo "     docker stop took ${took} s"
 check "with the mod: stopped inside 10 s" "1" "$(awk "BEGIN{print (${took} < 10)}")"
 check "with the mod: exit code 0" "0" "$(docker inspect -f '{{.State.ExitCode}}' wrt-g)"
-check "with the mod: the game closed its log" "1" "$(tail -n 3 "${WORK_DIR}/g/R5/Saved/Logs/R5.log" | grep -c 'Log file closed')"
+check "with the mod: the game closed its log" "1" "$(tail -n 3 "$(game_logs g)/R5.log" | grep -c 'Log file closed')"
 docker rm -f wrt-g >/dev/null
 
 run g -e UPDATE_ON_START=false

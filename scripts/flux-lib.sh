@@ -26,6 +26,7 @@ FLUX_LOG="${FLUX_LOG-${FLUX_LOG_DIR}/flux.log}"
 FLUX_LOG_MAX_BYTES="${FLUX_LOG_MAX_BYTES:-5242880}"
 # Wine's own stderr (err: lines): kept here, not in the container log, so it never buries the game.
 FLUX_WINE_LOG="${FLUX_WINE_LOG-${FLUX_LOG_DIR}/wine.log}"
+FLUX_GAME_LOG_DIR="${FLUX_GAME_LOG_DIR:-${FLUX_LOG_DIR}/game}"
 FLUX_GAME_PROCESS="${FLUX_GAME_PROCESS:-WindroseServer-Win64-Shipping.exe}"
 # "planned: <why>" in this file means the supervisor's next restart is the plan working.
 FLUX_RESTART_MARKER="${FLUX_RESTART_MARKER:-${FLUX_STATE_DIR}/restart-requested}"
@@ -56,6 +57,20 @@ flux_rotate_log() {
     mv -f "$1" "$1.1" 2>/dev/null
   fi
   return 0
+}
+
+# The game's own log folder is a link to $2, outside the volume: the volume is synced to the
+# standby, and Syncthing rewrote the whole log there every time the game appended to it.
+# $1 = the game's log folder. A folder already there is moved across first; if that fails it
+# stays. Called before every launch, since a restore can bring a real folder back.
+flux_logs_off_sync() {
+  local link="$1" target="$2"
+  mkdir -p "${target}" "$(dirname "${link}")" || return 1
+  if [ -d "${link}" ] && [ ! -L "${link}" ]; then
+    cp -a "${link}/." "${target}/" || return 1
+    rm -rf "${link}" || return 1
+  fi
+  [ "$(readlink "${link}")" = "${target}" ] || ln -sfn "${target}" "${link}"
 }
 
 # The start-up banner, through the normal log path (docker logs, the panel's log). ASCII only.
