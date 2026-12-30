@@ -369,5 +369,18 @@ check "flux-windrose with no command is a usage error" "64" "$(scripts/flux-wind
 check "flux-windrose worlds on an empty dir is JSON" "0" "$(status jq -e .backups < <(FLUX_SERVER_DIR="${tmp}/none" scripts/flux-windrose worlds))"
 check "flux-windrose status prints JSON" "stopped" "$(FLUX_STATE_DIR="${tmp}/nostate" FLUX_SERVER_DIR="${tmp}/none" scripts/flux-windrose status | jq -r .state)"
 
+# --- a log moves off the volume whole, or not at all ----------------------------------------------
+mt="$(mktemp -d)"
+mkdir -p "${mt}/old/sub" && echo line >"${mt}/old/sub/a.log"
+FLUX_MOVE_SPARE_KB=999999999999 flux_move_logs "${mt}/old" "${mt}/new"
+check "without room nothing moves" "line" "$(cat "${mt}/old/sub/a.log")"
+check "and no partial copy is left" "0" "$(find "${mt}" -name 'a.log*' -path '*/new/*' | wc -l)"
+flux_move_logs "${mt}/old" "${mt}/new"
+check "with room the file moves" "line 0" "$(cat "${mt}/new/sub/a.log") $(find "${mt}/old" -type f | wc -l)"
+echo stale >"${mt}/old/sub/a.log" && touch -d '2000-01-01' "${mt}/old/sub/a.log"
+flux_move_logs "${mt}/old" "${mt}/new"
+check "an older file does not replace a newer one" "line" "$(cat "${mt}/new/sub/a.log")"
+rm -rf "${mt}"
+
 printf '\n%d passed, %d failed\n' "${pass}" "${fail}"
 [ "${fail}" = "0" ]

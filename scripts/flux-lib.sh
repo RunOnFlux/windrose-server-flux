@@ -67,7 +67,7 @@ flux_logs_off_sync() {
   local link="$1" target="$2"
   mkdir -p "${target}" "$(dirname "${link}")" || return 1
   if [ -d "${link}" ] && [ ! -L "${link}" ]; then
-    cp -a "${link}/." "${target}/" || return 1
+    flux_move_logs "${link}" "${target}" || return 1
     rm -rf "${link}" || return 1
   fi
   [ "$(readlink "${link}")" = "${target}" ] || ln -sfn "${target}" "${link}"
@@ -482,4 +482,35 @@ flux_status_write() {
   printf '%s\n' "${json}" >"${FLUX_STATUS_FILE}.tmp" 2>/dev/null && mv -f "${FLUX_STATUS_FILE}.tmp" "${FLUX_STATUS_FILE}" 2>/dev/null
   chmod 0644 "${FLUX_STATUS_FILE}" 2>/dev/null
   return 0
+}
+
+# Moves one log file off the synced volume. The copy goes under a temporary name and only a whole
+# one takes the real name, so the original is never deleted on a partial copy; nothing is copied
+# without room for it (and FLUX_MOVE_SPARE_KB to spare), so a migration cannot fill the volume the
+# game saves to. A newer file already at $2 wins. $1 = the file, $2 = where it goes.
+flux_move_log() {
+  local src="$1" dst="$2" part="$2.part" need avail
+  if [ -e "${dst}" ] && [ "${dst}" -nt "${src}" ]; then
+    rm -f "${src}"
+    return
+  fi
+  mkdir -p "$(dirname "${dst}")" || return 1
+  need=$((($(stat -c %s "${src}") + 1023) / 1024))
+  avail="$(df -Pk "$(dirname "${dst}")" | awk 'NR == 2 {print $4}')"
+  [ "${avail:-0}" -gt $((need + ${FLUX_MOVE_SPARE_KB:-65536})) ] || return 1
+  if cp -p "${src}" "${part}" && mv -f "${part}" "${dst}"; then
+    rm -f "${src}"
+  else
+    rm -f "${part}"
+    return 1
+  fi
+}
+
+# Every file of the log folder $1 into $2, one at a time (flux_move_log). Stops at the first that
+# cannot move: it and the rest stay where they are.
+flux_move_logs() {
+  local f
+  while IFS= read -r -d '' f; do
+    flux_move_log "${f}" "$2/${f#"$1"/}" || return 1
+  done < <(find "$1" -type f -print0)
 }
