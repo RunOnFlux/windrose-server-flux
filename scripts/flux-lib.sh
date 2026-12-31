@@ -64,13 +64,24 @@ flux_rotate_log() {
 # $1 = the game's log folder. A folder already there is moved across first; if that fails it
 # stays. Called before every launch, since a restore can bring a real folder back.
 flux_logs_off_sync() {
-  local link="$1" target="$2"
+  local link="$1" target="$2" aside old rc=0
   mkdir -p "${target}" "$(dirname "${link}")" || return 1
   if [ -d "${link}" ] && [ ! -L "${link}" ]; then
-    flux_move_logs "${link}" "${target}" || return 1
-    rm -rf "${link}" || return 1
+    [ ! "${link}" -ef "${target}" ] || return 1
+    aside="$(mktemp -u "${link}.old-XXXXXX")"
+    mv -T "${link}" "${aside}" || return 1
   fi
-  [ "$(readlink "${link}")" = "${target}" ] || ln -sfn "${target}" "${link}"
+  [ "$(readlink "${link}")" = "${target}" ] || ln -sfn "${target}" "${link}" || return 1
+  # What was set aside moves over now, or on a later start when there is room.
+  for old in "${link}".old-*; do
+    [ -d "${old}" ] && [ ! -L "${old}" ] || continue
+    if flux_move_logs "${old}" "${target}"; then
+      rm -rf "${old}" || rc=1
+    else
+      rc=1
+    fi
+  done
+  return "${rc}"
 }
 
 # The start-up banner, through the normal log path (docker logs, the panel's log). ASCII only.
@@ -487,13 +498,14 @@ flux_status_write() {
 # Moves one log file off the synced volume. The copy goes under a temporary name and only a whole
 # one takes the real name, so the original is never deleted on a partial copy; nothing is copied
 # without room for it (and FLUX_MOVE_SPARE_KB to spare), so a migration cannot fill the volume the
-# game saves to. A newer file already at $2 wins. $1 = the file, $2 = where it goes.
+# game saves to. A newer file already at $2 keeps its name. $1 = the file, $2 = where it goes.
 flux_move_log() {
   local src="$1" dst="$2" part="$2.part" need avail
   [ ! "${src}" -ef "${dst}" ] || return 1
+  # An older file (a restore) does not take a newer one's name: it is kept beside it.
   if [ -e "${dst}" ] && [ "${dst}" -nt "${src}" ]; then
-    rm -f "${src}"
-    return
+    dst="${dst}.prev"
+    part="${dst}.part"
   fi
   mkdir -p "$(dirname "${dst}")" || return 1
   need=$((($(stat -c %s "${src}") + 1023) / 1024))

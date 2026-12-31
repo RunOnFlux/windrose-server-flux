@@ -400,5 +400,12 @@ done
 check "a name reused again and again keeps every copy" "run1 run2 run3" "$(cat "${mt}"/a.log* | sort | tr '\n' ' ' | sed 's/ $//')"
 rm -rf "${mt}"
 
+# --- the link comes first; what cannot move waits, and an older file is kept ------------------------
+mt="$(mktemp -d)"
+echo old >"${mt}/src" && touch -d '2000-01-01' "${mt}/src" && echo new >"${mt}/dst"
+flux_move_log "${mt}/src" "${mt}/dst"
+check "an older file is kept beside the newer one" "new old" "$(cat "${mt}/dst") $(cat "${mt}/dst.prev")"
+rm -rf "${mt}"
+
 printf '\n%d passed, %d failed\n' "${pass}" "${fail}"
 [ "${fail}" = "0" ]

@@ -143,6 +143,10 @@ flux_wp_prepare() {
     flux_log "ERROR WINDROSE_PLUS_DASHBOARD_PORT='${WINDROSE_PLUS_DASHBOARD_PORT:-}' is not a port apart from the game's (${2}): starting without WindrosePlus" >&2
     return 1
   fi
+  # The mod appends to its log every 30 s: a folder of the container, not of the synced volume.
+  # Before every launch and before any copy (a standby has the link and no folder behind it).
+  flux_logs_off_sync "${s}/windrose_plus_data/logs" "${FLUX_LOG_DIR}/windroseplus" \
+    || flux_log "WARN old WindrosePlus logs stay on the synced volume until they can be moved" >&2
   if ! flux_wp_installed "${s}"; then
     flux_log "installing WindrosePlus $(flux_wp_version)" >&2
     if ! flux_wp_copy "${s}"; then

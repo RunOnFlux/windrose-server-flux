@@ -82,7 +82,7 @@ All measured on the real game, 2026-11-18.
   socket of its own.
 - **The gRPC listener is in `/proc/net/tcp6`** (dual stack), not `tcp`. `ss` is not in the image.
 - **The log tail is `tail -n 0 -F`**: R5.log is renamed to `R5-backup-<time>.log` on each start and recreated. Those
-  backups are 90 to 160 KB each (measured), so nothing prunes them; `R5/.sentry-native` + `Saved` together were
+  backups are 90 to 160 KB each (measured); the game itself keeps the 10 newest. `R5/.sentry-native` + `Saved` together were
   0.9 MB, so there is no crash-report cleanup either.
 - **`ServerDescription.json` has CRLF and tabs**: `tr -d '\r'` before jq. Only the env-driven keys are written; the
   game's own (`PersistentServerId`, `WorldIslandId`, `DeploymentId`, `AutoLoadLatestBackupIfHasBroken`,

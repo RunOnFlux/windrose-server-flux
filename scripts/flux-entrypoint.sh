@@ -244,19 +244,17 @@ ensure_prefix() {
   return 0
 }
 
-# Starts the game. Sets game_pid and the run state. The log is the game's own R5.log; Wine's
-# stderr goes to wine.log, off the container log.
-# R5/Saved/Logs, off the synced volume. Owned by steam, links and new folders included: one
-# root-owned entry and setup_user would chown the whole install on every start.
+# R5/Saved/Logs, off the synced volume. Done as steam: the volume is the owner's, and a link there
+# must not steer a root write (nor may anything root-owned stay, or setup_user chowns it all).
 game_logs_off_sync() {
-  local logs
-  logs="${s}/$(dirname "${FLUX_GAME_LOG_REL}")"
-  flux_logs_off_sync "${logs}" "${FLUX_GAME_LOG_DIR}" \
-    || flux_log "WARN the game's log folder could not be moved off the synced volume"
+  mkdir -p "${FLUX_GAME_LOG_DIR}"
   chown -R steam:steam "${FLUX_GAME_LOG_DIR}"
-  chown -h steam:steam "${logs}" "$(dirname "${logs}")" "$(dirname "$(dirname "${logs}")")"
+  wp_as_steam flux_logs_off_sync "${s}/$(dirname "${FLUX_GAME_LOG_REL}")" "${FLUX_GAME_LOG_DIR}" \
+    || flux_log "WARN old game logs stay on the synced volume (R5/Saved/Logs.old-*) until they can be moved"
 }
 
+# Starts the game. Sets game_pid and the run state. The log is the game's own R5.log; Wine's
+# stderr goes to wine.log, off the container log.
 launch_game() {
   game_logs_off_sync
   : >"${launch_marker}"
