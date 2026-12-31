@@ -261,7 +261,8 @@ touch -d '@1763463600' "${sv}/RocksDB_v2_Backups/Worlds/43B99507/43B99507_0.10.0
 w="$(flux_worlds_json "${srv}")"
 check "worlds: valid" "0" "$(status jq -e . <<<"${w}")"
 check "worlds: id" "43B99507" "$(field "${w}" .world_id)"
-check "worlds: only the active world is counted" "1000" "$(field "${w}" .world_bytes)"
+# (du -sb counts folder entries too on some coreutils: compared with the active world's own du.)
+check "worlds: only the active world is counted" "$(du -sb "${sv}/RocksDB_v2/0.10.0/Worlds/43B99507" | cut -f1)" "$(field "${w}" .world_bytes)"
 check "worlds: only *_Latest.zip are listed" "1" "$(field "${w}" '.backups|length')"
 check "worlds: backup path is relative" "${FLUX_SAVES_REL}/RocksDB_v2_Backups/Worlds/43B99507/43B99507_0.10.0_Latest.zip" "$(field "${w}" '.backups[0].path')"
 check "worlds: backup size" "300" "$(field "${w}" '.backups[0].bytes')"
