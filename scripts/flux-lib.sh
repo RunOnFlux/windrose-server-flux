@@ -490,6 +490,7 @@ flux_status_write() {
 # game saves to. A newer file already at $2 wins. $1 = the file, $2 = where it goes.
 flux_move_log() {
   local src="$1" dst="$2" part="$2.part" need avail
+  [ ! "${src}" -ef "${dst}" ] || return 1
   if [ -e "${dst}" ] && [ "${dst}" -nt "${src}" ]; then
     rm -f "${src}"
     return
@@ -498,7 +499,7 @@ flux_move_log() {
   need=$((($(stat -c %s "${src}") + 1023) / 1024))
   avail="$(df -Pk "$(dirname "${dst}")" | awk 'NR == 2 {print $4}')"
   [ "${avail:-0}" -gt $((need + ${FLUX_MOVE_SPARE_KB:-65536})) ] || return 1
-  if cp -p "${src}" "${part}" && mv -f "${part}" "${dst}"; then
+  if cp -p "${src}" "${part}" && { [ ! -e "${dst}" ] || mv -f "${dst}" "${dst}.prev"; } && mv -f "${part}" "${dst}"; then
     rm -f "${src}"
   else
     rm -f "${part}"
@@ -509,8 +510,12 @@ flux_move_log() {
 # Every file of the log folder $1 into $2, one at a time (flux_move_log). Stops at the first that
 # cannot move: it and the rest stay where they are.
 flux_move_logs() {
-  local f
+  local f left
+  [ ! "$1" -ef "$2" ] || return 1
   while IFS= read -r -d '' f; do
     flux_move_log "${f}" "$2/${f#"$1"/}" || return 1
   done < <(find "$1" -type f -print0)
+  # The caller deletes the folder: only when a listing that worked finds nothing left in it.
+  left="$(find "$1" -type f -print -quit)" || return 1
+  [ -z "${left}" ]
 }

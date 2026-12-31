@@ -382,5 +382,15 @@ flux_move_logs "${mt}/old" "${mt}/new"
 check "an older file does not replace a newer one" "line" "$(cat "${mt}/new/sub/a.log")"
 rm -rf "${mt}"
 
+# --- a move never loses a log ----------------------------------------------------------------------
+mt="$(mktemp -d)"
+echo keep >"${mt}/a.log"
+check "a file is never moved onto itself" "1 keep" "$(status flux_move_log "${mt}/a.log" "${mt}/a.log") $(cat "${mt}/a.log")"
+echo first >"${mt}/b.log" && touch -d '2000-01-01' "${mt}/b.log"
+echo second >"${mt}/c.log"
+flux_move_log "${mt}/c.log" "${mt}/b.log"
+check "a newer file keeps the copy it replaces" "second first" "$(cat "${mt}/b.log") $(cat "${mt}/b.log.prev")"
+rm -rf "${mt}"
+
 printf '\n%d passed, %d failed\n' "${pass}" "${fail}"
 [ "${fail}" = "0" ]
