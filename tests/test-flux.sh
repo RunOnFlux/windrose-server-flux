@@ -392,5 +392,13 @@ flux_move_log "${mt}/c.log" "${mt}/b.log"
 check "a newer file keeps the copy it replaces" "second first" "$(cat "${mt}/b.log") $(cat "${mt}/b.log.prev")"
 rm -rf "${mt}"
 
+mt="$(mktemp -d)"
+for run in 1 2 3; do
+  echo "run${run}" >"${mt}/src" && touch -d "2000-01-0${run}" "${mt}/src"
+  flux_move_log "${mt}/src" "${mt}/a.log"
+done
+check "a name reused again and again keeps every copy" "run1 run2 run3" "$(cat "${mt}"/a.log* | sort | tr '\n' ' ' | sed 's/ $//')"
+rm -rf "${mt}"
+
 printf '\n%d passed, %d failed\n' "${pass}" "${fail}"
 [ "${fail}" = "0" ]

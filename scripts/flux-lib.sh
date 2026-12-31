@@ -499,7 +499,7 @@ flux_move_log() {
   need=$((($(stat -c %s "${src}") + 1023) / 1024))
   avail="$(df -Pk "$(dirname "${dst}")" | awk 'NR == 2 {print $4}')"
   [ "${avail:-0}" -gt $((need + ${FLUX_MOVE_SPARE_KB:-65536})) ] || return 1
-  if cp -p "${src}" "${part}" && { [ ! -e "${dst}" ] || mv -f "${dst}" "${dst}.prev"; } && mv -f "${part}" "${dst}"; then
+  if cp -p "${src}" "${part}" && { [ ! -e "${dst}" ] || mv --backup=numbered "${dst}" "${dst}.prev"; } && mv -f "${part}" "${dst}"; then
     rm -f "${src}"
   else
     rm -f "${part}"
