@@ -71,7 +71,7 @@ Volume: `/home/steam/server-files` holds the whole Windows install plus the save
 `depotdownloader.log`, and the game's own log in `game/`: `R5/Saved/Logs` on the volume is a link
 there, so the standby node never gets the log; WindrosePlus's own `windrose_plus_data/logs` is a link to
 `windroseplus/` the same way). Both are lost when the container is recreated. Before going back to an image
-from before these links, delete them (`R5/Saved/Logs`, `windrose_plus_data/logs`): it would write no log. The Wine prefix is created in the container on its first start (13 to 15 s).
+from before these links, delete them (`R5/Saved/Logs`, `windrose_plus_data/logs`): it would write no log, and could not install WindrosePlus. The Wine prefix is created in the container on its first start (13 to 15 s).
 
 ## How a stop works (measured on the real game, 2026-11-18)
 

@@ -502,6 +502,9 @@ flux_status_write() {
 flux_move_log() {
   local src="$1" dst="$2" part="$2.part" need avail
   [ ! "${src}" -ef "${dst}" ] || return 1
+  # Copied and then not removable (root-owned, moving as the game user) would be copied again on
+  # every start: left until ownership is fixed.
+  [ -w "$(dirname "${src}")" ] || return 1
   # An older file (a restore) does not take a newer one's name: it is kept beside it.
   if [ -e "${dst}" ] && [ "${dst}" -nt "${src}" ]; then
     dst="${dst}.prev"
