@@ -250,7 +250,7 @@ game_logs_off_sync() {
   mkdir -p "${FLUX_GAME_LOG_DIR}"
   chown -R steam:steam "${FLUX_GAME_LOG_DIR}"
   wp_as_steam flux_logs_off_sync "${s}/$(dirname "${FLUX_GAME_LOG_REL}")" "${FLUX_GAME_LOG_DIR}" \
-    || flux_log "WARN old game logs stay on the synced volume (R5/Saved/Logs.old-*) until they can be moved"
+    || flux_log "WARN old game logs stay on the synced volume (R5/Saved/Logs.old-flux-*) until they can be moved"
 }
 
 # Starts the game. Sets game_pid and the run state. The log is the game's own R5.log; Wine's

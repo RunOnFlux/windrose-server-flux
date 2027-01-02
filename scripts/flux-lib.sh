@@ -68,12 +68,12 @@ flux_logs_off_sync() {
   mkdir -p "${target}" "$(dirname "${link}")" || return 1
   if [ -d "${link}" ] && [ ! -L "${link}" ]; then
     [ ! "${link}" -ef "${target}" ] || return 1
-    aside="$(mktemp -u "${link}.old-XXXXXX")"
+    aside="$(mktemp -u "${link}.old-flux-XXXXXX")"
     mv -T "${link}" "${aside}" || return 1
   fi
   [ "$(readlink "${link}")" = "${target}" ] || ln -sfn "${target}" "${link}" || return 1
   # What was set aside moves over now, or on a later start when there is room.
-  for old in "${link}".old-*; do
+  for old in "${link}".old-flux-??????; do
     [ -d "${old}" ] && [ ! -L "${old}" ] || continue
     if flux_move_logs "${old}" "${target}"; then
       rm -rf "${old}" || rc=1

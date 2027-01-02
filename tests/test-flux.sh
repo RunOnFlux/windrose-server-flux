@@ -408,5 +408,12 @@ flux_move_log "${mt}/src" "${mt}/dst"
 check "an older file is kept beside the newer one" "new old" "$(cat "${mt}/dst") $(cat "${mt}/dst.prev")"
 rm -rf "${mt}"
 
+# --- only what the move itself set aside is touched: not a name somebody made by hand --------------
+mt="$(mktemp -d)"
+mkdir -p "${mt}/S/Logs.old-keepme" && echo mine >"${mt}/S/Logs.old-keepme/a.log"
+flux_logs_off_sync "${mt}/S/Logs" "${mt}/local"
+check "a folder somebody named Logs.old-keepme stays on the volume" "mine" "$(cat "${mt}/S/Logs.old-keepme/a.log" 2>/dev/null)"
+rm -rf "${mt}"
+
 printf '\n%d passed, %d failed\n' "${pass}" "${fail}"
 [ "${fail}" = "0" ]
